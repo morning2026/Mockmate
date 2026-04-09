@@ -12,7 +12,7 @@
     </parent>
 
     <groupId>com.interview</groupId>
-    <artifactId>interview-agent</artifactId>
+    <artifactId>Mockmate</artifactId>
     <version>0.0.1-SNAPSHOT</version>
     <name>interview-agent</name>
     <description>Java 面试模拟 Agent</description>

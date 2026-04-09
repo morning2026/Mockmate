@@ -47,12 +47,7 @@ public class InterviewController {
         String message = body.get("message");
         return interviewService.chat(sessionId, message);
     }
-    /**
-     * 结束面试，生成评价报告
-     * POST /interview/end
-     * body: { "sessionId": "xxx" }
-     * resp: { "report": "面试报告..." }
-     */
+
     /**
      * 调试接口：查看当前面试状态（phase / turn）
      * GET /interview/status/{sessionId}
@@ -62,6 +57,12 @@ public class InterviewController {
         return interviewService.getStatus(sessionId);
     }
 
+    /**
+      结束面试，生成评价报告
+      POST /interview/end
+      body: { "sessionId": "xxx" }
+      resp: { "report": "面试报告..." }
+     */
     @PostMapping("/end")
     public Map<String, String> end(@RequestBody Map<String, String> body) {
         String sessionId = body.get("sessionId");

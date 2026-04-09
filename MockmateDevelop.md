@@ -246,9 +246,13 @@ GET /interview/status/{sessionId}
 ```json
 {
   "reply": "面试官本轮回复",
-  "phase": "PROJECT",       // 本轮实际使用的阶段（与 LLM 问题一致）
-  "nextPhase": "KNOWLEDGE", // 下一轮将进入的阶段（前端用于提前切换代码框）
-  "turn": 2,                // 当前阶段已用轮数
-  "finished": false         // 始终 false，报告由用户手动触发
+  "phase": "PROJECT",
+  "_comment_1": "本轮实际使用的阶段（与 LLM 问题一致）",
+  "nextPhase": "KNOWLEDGE", 
+  "_comment_2": "下一轮将进入的阶段（前端用于提前切换代码框）",
+  "turn": 2,                
+  "_comment_3": "当前阶段已用轮数",
+  "finished": false,         
+  "_comment_4": "始终 false，报告由用户手动触发"
 }
 ```
