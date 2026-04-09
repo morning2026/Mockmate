@@ -1,0 +1,99 @@
+package com.interview.controller;
+
+import com.interview.model.MemoryMeta;
+import com.interview.service.MemoryService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/memory")
+@RequiredArgsConstructor
+public class MemoryController {
+
+    private final MemoryService memoryService;
+    private final ChatMemory chatMemory;
+
+    /**
+     * 固化长期记忆
+     * POST /memory/long/add
+     * body: { "content": "...", "type": "resume", "sessionId": "xxx" }
+     */
+    @PostMapping("/long/add")
+    public Map<String, String> addLong(@RequestBody Map<String, String> body) {
+        String id = memoryService.addMemory(
+                body.get("content"),
+                body.get("type"),
+                body.get("sessionId")
+        );
+        return Map.of("status", "ok", "id", id);
+    }
+
+    /**
+     * 查看长期记忆列表
+     * GET /memory/long/list?sessionId=xxx&type=resume
+     */
+    @GetMapping("/long/list")
+    public List<MemoryMeta> listLong(
+            @RequestParam(required = false) String sessionId,
+            @RequestParam(required = false) String type) {
+        return memoryService.listMemories(sessionId, type);
+    }
+
+    /**
+     * 按 ID 删除单条长期记忆
+     * DELETE /memory/long/{id}
+     */
+    @DeleteMapping("/long/{id}")
+    public Map<String, String> deleteLong(@PathVariable String id) {
+        memoryService.deleteMemory(id);
+        return Map.of("status", "ok");
+    }
+
+    /**
+     * 清空长期记忆（sessionId / type 可选过滤）
+     * DELETE /memory/long/clear?sessionId=xxx&type=resume
+     */
+    @DeleteMapping("/long/clear")
+    public Map<String, String> clearLong(
+            @RequestParam(required = false) String sessionId,
+            @RequestParam(required = false) String type) {
+        memoryService.clearMemories(sessionId, type);
+        return Map.of("status", "ok");
+    }
+
+    /**
+     * 纠正/更新单条长期记忆（先删后插，重新 embedding）
+     * PUT /memory/long/{id}
+     * body: { "content": "纠正后的内容", "sessionId": "xxx", "type": "project" }
+     */
+    @PutMapping("/long/{id}")
+    public Map<String, String> updateLong(@PathVariable String id, @RequestBody Map<String, String> body) {
+        // 先查出原记忆的 sessionId 和 type（从 memory_meta）
+        List<MemoryMeta> list = memoryService.listMemories(null, null);
+        MemoryMeta old = list.stream().filter(m -> m.getId().equals(id)).findFirst().orElse(null);
+        if (old == null) {
+            return Map.of("status", "not_found");
+        }
+        String sessionId = body.getOrDefault("sessionId", old.getSessionId());
+        String type = body.getOrDefault("type", old.getType());
+        String content = body.get("content");
+
+        memoryService.deleteMemory(id);
+        String newId = memoryService.addMemory(content, type, sessionId);
+        return Map.of("status", "ok", "newId", newId);
+    }
+
+    /**
+     * 清空某个会话的短期记忆（对话历史）
+     * DELETE /memory/short/clear?sessionId=xxx
+     */
+    @DeleteMapping("/short/clear")
+    public Map<String, String> clearShort(@RequestParam String sessionId) {
+        chatMemory.clear(sessionId);
+        return Map.of("status", "ok");
+    }
+}

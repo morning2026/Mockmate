@@ -1,0 +1,67 @@
+# 默认忽略的文件
+/shelf/
+/workspace.xml
+# 基于编辑器的 HTTP 客户端请求
+/httpRequests/
+# 已忽略包含查询文件的默认文件夹
+/queries/
+# Datasource local storage ignored files
+/dataSources/
+/dataSources.local.xml
+
+# 1. IntelliJ IDEA 相关文件
+.idea/
+*.iws
+*.iml
+*.ipr
+*.swp
+*.swo
+*~
+
+# 2. Windows系统自动生成文件
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# 3. Maven 相关文件
+# Maven 编译输出目录
+target/
+# Maven 本地仓库缓存
+.mvn/
+mvnw
+mvnw.cmd
+# 依赖相关锁定文件
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+
+# 4. Spring Boot 相关文件
+# 敏感配置文件
+application-dev.yml
+application-prod.yml
+application-local.yml
+bootstrap.yml
+# 环境变量文件
+.env
+.env.*
+# 运行时临时文件
+spring-boot-devtools/
+*.pid
+
+# 5. 日志、临时文件
+*.log
+logs/
+log/
+tmp/
+temp/
+*.tmp
+*.bak
+
+# 6. 数据库/本地存储文件
+*.db
+*.sqlite
+*.sql
+*.txt
+data/
+database/

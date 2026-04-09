@@ -1,0 +1,33 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/interview_db
+    username: postgres
+    password: 123456
+    driver-class-name: org.postgresql.Driver
+
+  ai:
+    openai:
+      # 阿里云百炼 API Key
+      api-key: ${DASHSCOPE_API_KEY}
+      # 百炼兼容 OpenAI 的接口地址
+      base-url: https://dashscope.aliyuncs.com/compatible-mode
+      chat:
+        options:
+          model: qwen-plus
+      embedding:
+        options:
+          model: text-embedding-v3
+
+    vectorstore:
+      pgvector:
+        initialize-schema: true   # 首次启动自动建表
+        index-type: HNSW
+        distance-type: COSINE_DISTANCE
+        dimensions: 1024           # text-embedding-v3 维度
+
+server:
+  port: 8080
+
+logging:
+  level:
+    org.springframework.ai: DEBUG  # 开发阶段开着，能看到 prompt 内容
