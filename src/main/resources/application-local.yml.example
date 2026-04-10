@@ -10,6 +10,12 @@ spring:
     password: 123456            # 与 docker-compose.yml 中的 POSTGRES_PASSWORD 一致
     driver-class-name: org.postgresql.Driver
 
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:123456} #你的Redis密码
+      timeout: 3000ms
   ai:
     openai:
       # 阿里云百炼 API Key，前往 https://bailian.console.aliyun.com/ 申请

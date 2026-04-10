@@ -5,6 +5,13 @@ spring:
     password: ${DB_PASSWORD:123456}
     driver-class-name: org.postgresql.Driver
 
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:Hxl2026}
+      timeout: 3000ms
+
   ai:
     openai:
       # 阿里云百炼 API Key
