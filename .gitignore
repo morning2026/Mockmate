@@ -38,9 +38,8 @@ pom.xml.next
 
 # 4. Spring Boot 相关文件
 # 敏感配置文件
-application-dev.yml
-application-prod.yml
-application-local.yml
+application-*.yml
+!application-*.yml.example
 bootstrap.yml
 # 环境变量文件
 .env
@@ -63,5 +62,6 @@ temp/
 *.sqlite
 *.sql
 *.txt
+MockmateDevelop.md
 data/
 database/

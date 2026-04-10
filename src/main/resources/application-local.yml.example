@@ -1,0 +1,37 @@
+# 使用说明：
+# 1. 将此文件复制为 application.yml（覆盖原文件）
+# 2. 将下方占位符替换为你自己的实际值
+# 3. 不要将含有真实密钥的 application.yml 提交到 Git
+
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/interview_db
+    username: postgres          # 与 docker-compose.yml 中的 POSTGRES_USER 一致
+    password: 123456            # 与 docker-compose.yml 中的 POSTGRES_PASSWORD 一致
+    driver-class-name: org.postgresql.Driver
+
+  ai:
+    openai:
+      # 阿里云百炼 API Key，前往 https://bailian.console.aliyun.com/ 申请
+      api-key: sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+      base-url: https://dashscope.aliyuncs.com/compatible-mode
+      chat:
+        options:
+          model: qwen-plus
+      embedding:
+        options:
+          model: text-embedding-v3
+
+    vectorstore:
+      pgvector:
+        initialize-schema: true
+        index-type: HNSW
+        distance-type: COSINE_DISTANCE
+        dimensions: 1024
+
+server:
+  port: 8080
+
+logging:
+  level:
+    org.springframework.ai: DEBUG
