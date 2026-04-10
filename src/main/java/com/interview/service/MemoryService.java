@@ -8,6 +8,7 @@ import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.*;
@@ -20,6 +21,10 @@ public class MemoryService {
 
     private final VectorStore vectorStore;
     private final JdbcTemplate jdbcTemplate;
+
+    private static final int EF_SEARCH_DEFAULT     = 40;
+    private static final int EF_SEARCH_ONE_FILTER  = 100;
+    private static final int EF_SEARCH_TWO_FILTERS = 200;
 
     /**
      * 写入单条长期记忆，返回文档 ID
@@ -105,7 +110,11 @@ public class MemoryService {
     /**
      * 语义检索，支持 type / sessionId 元数据过滤
      */
+    @Transactional(readOnly = true)
     public List<Document> searchMemories(String query, String type, String sessionId, int topK) {
+        int filterCount = (type != null ? 1 : 0) + (sessionId != null ? 1 : 0);
+        if (filterCount > 0) setEfSearch(filterCount);
+
         SearchRequest.Builder builder = SearchRequest.builder().query(query).topK(topK);
 
         List<String> filters = new ArrayList<>();
@@ -114,6 +123,16 @@ public class MemoryService {
         if (!filters.isEmpty()) builder.filterExpression(String.join(" && ", filters));
 
         return vectorStore.similaritySearch(builder.build());
+    }
+
+    private void setEfSearch(int filterCount) {
+        int ef = filterCount >= 2 ? EF_SEARCH_TWO_FILTERS : EF_SEARCH_ONE_FILTER;
+        try {
+            jdbcTemplate.execute("SET LOCAL hnsw.ef_search = " + ef);
+            log.debug("[efSearch] filterCount={} → hnsw.ef_search={}", filterCount, ef);
+        } catch (Exception e) {
+            log.warn("[efSearch] SET LOCAL 失败，使用默认值 {}: {}", EF_SEARCH_DEFAULT, e.getMessage());
+        }
     }
 
     private static final int RRF_K = 60;
