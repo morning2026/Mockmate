@@ -94,48 +94,52 @@ public class RedisChatMemory implements ChatMemory {
         Long size = redis.opsForList().size(key);
         if (size == null || size <= maxMessages) return;
 
-        // 取出溢出的旧消息（超出窗口的部分）
-        long overflow = size - maxMessages;
-        List<String> oldRaw = redis.opsForList().range(key, 0, overflow - 1);
-        if (oldRaw == null || oldRaw.isEmpty()) return;
+        // 每次取一对（用户+助手）压缩，循环直到窗口满足要求
+        while (true) {
+            size = redis.opsForList().size(key);
+            if (size == null || size <= maxMessages || size < 2) break;
 
-        // 构建旧消息文本
-        StringBuilder sb = new StringBuilder();
-        for (String raw : oldRaw) {
-            try {
-                Map<String, String> map = objectMapper.readValue(raw, new TypeReference<>() {});
-                String role = "user".equals(map.get("role")) ? "候选人" : "面试官";
-                sb.append(role).append("：").append(map.get("text")).append("\n");
-            } catch (Exception ignored) {}
+            // 取最早的 2 条（一对问答）
+            List<String> pair = redis.opsForList().range(key, 0, 1);
+            if (pair == null || pair.size() < 2) break;
+
+            // 构建文本
+            StringBuilder sb = new StringBuilder();
+            for (String raw : pair) {
+                try {
+                    Map<String, String> map = objectMapper.readValue(raw, new TypeReference<>() {});
+                    String role = "user".equals(map.get("role")) ? "候选人" : "面试官";
+                    sb.append(role).append("：").append(map.get("text")).append("\n");
+                } catch (Exception ignored) {}
+            }
+
+            // 只压缩这一对，追加到已有摘要后面（不重新压缩旧摘要，防止早期内容丢失）
+            String newChunk = compressChunk(sb.toString());
+            String existing = redis.opsForValue().get(SUMMARY_KEY_PREFIX + conversationId);
+            String merged = (existing != null && !existing.isBlank())
+                    ? existing + "\n" + newChunk
+                    : newChunk;
+            redis.opsForValue().set(SUMMARY_KEY_PREFIX + conversationId, merged);
+
+            // 从列表头部移除这 2 条
+            redis.opsForList().trim(key, 2, -1);
+
+            log.info("[RedisChatMemory] sessionId={} 压缩 1 对消息为摘要，当前窗口剩余 {} 条",
+                    conversationId, size - 2);
         }
-
-        // LLM 压缩为摘要
-        String newSummary = summarize(conversationId, sb.toString());
-
-        // 保存摘要，删除已压缩的旧消息
-        redis.opsForValue().set(SUMMARY_KEY_PREFIX + conversationId, newSummary);
-        redis.opsForList().trim(key, overflow, -1);
-
-        log.info("[RedisChatMemory] sessionId={} 压缩 {} 条旧消息为摘要", conversationId, overflow);
     }
 
-    private String summarize(String conversationId, String dialogue) {
-        // 拼接已有摘要（增量压缩）
-        String existing = redis.opsForValue().get(SUMMARY_KEY_PREFIX + conversationId);
-        String context = (existing != null && !existing.isBlank())
-                ? "已有摘要：\n" + existing + "\n\n新增对话：\n" + dialogue
-                : dialogue;
-
+    private String compressChunk(String dialogue) {
         String prompt = """
-                请将以下面试对话压缩为简洁摘要（不超过200字），保留关键技术问答要点，供后续面试轮次参考。
+                请将以下一对面试问答压缩为简洁摘要（不超过100字），保留关键技术要点。
+                严格要求：只摘要对话中实际出现的内容，不得推断或补充未出现的问答。
                 只输出摘要内容，不要解释。
 
                 %s
-                """.formatted(context);
-
+                """.formatted(dialogue);
         try {
             String result = chatClientBuilder.build().prompt(prompt).call().content();
-            return result != null ? result.trim() : dialogue;
+            return (result != null && !result.isBlank()) ? result.trim() : dialogue;
         } catch (Exception e) {
             log.warn("[RedisChatMemory] 摘要压缩失败，保留原文: {}", e.getMessage());
             return dialogue;

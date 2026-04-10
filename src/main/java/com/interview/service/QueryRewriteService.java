@@ -34,7 +34,7 @@ public class QueryRewriteService {
         try {
             String rewritten = chatClientBuilder.build().prompt(prompt).call().content();
             if (rewritten != null && !rewritten.isBlank()) {
-                log.debug("[查询重写] 原始: {} → 改写: {}", userAnswer, rewritten.trim());
+                log.info("[查询重写] 原始: {} → 改写: {}", userAnswer, rewritten.trim());
                 return rewritten.trim();
             }
         } catch (Exception e) {
