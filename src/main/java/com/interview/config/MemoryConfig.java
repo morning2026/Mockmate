@@ -14,8 +14,9 @@ public class MemoryConfig {
 
     @Bean
     public ChatMemory chatMemory(StringRedisTemplate redisTemplate,
-                                 ChatClient.Builder chatClientBuilder) {
-        return new RedisChatMemory(redisTemplate, chatClientBuilder, MAX_MESSAGES);
+                                 ChatClient.Builder chatClientBuilder,
+                                 LlmRetryHelper llmRetryHelper) {
+        return new RedisChatMemory(redisTemplate, chatClientBuilder, llmRetryHelper, MAX_MESSAGES);
     }
 }
 

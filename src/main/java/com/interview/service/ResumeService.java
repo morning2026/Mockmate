@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.stereotype.Service;
+import com.interview.config.LlmRetryHelper;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -15,6 +16,7 @@ public class ResumeService {
 
     private final MemoryService memoryService;
     private final ChatClient.Builder chatClientBuilder;
+    private final LlmRetryHelper llmRetryHelper;
 
     /**
      * 解析简历文本，生成 sessionId，拆分写入长期记忆
@@ -79,10 +81,8 @@ public class ResumeService {
             %s
             """.formatted(resumeText);
 
-        String extracted = chatClientBuilder.build()
-                .prompt(extractPrompt)
-                .call()
-                .content();
+        String extracted = llmRetryHelper.execute(
+                () -> chatClientBuilder.build().prompt(extractPrompt).call().content());
 
         // 1. 预处理：清理常见污染
         String cleaned = extracted

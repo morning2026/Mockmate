@@ -10,6 +10,7 @@ import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.document.Document;
 import org.springframework.stereotype.Service;
+import com.interview.config.LlmRetryHelper;
 
 import java.util.List;
 import java.util.Map;
@@ -24,6 +25,7 @@ public class InterviewService {
     private final ChatClient.Builder chatClientBuilder;
     private final ChatMemory chatMemory;
     private final QueryRewriteService queryRewriteService;
+    private final LlmRetryHelper llmRetryHelper;
 
     @Resource
     private final MemoryService memoryService;
@@ -81,7 +83,8 @@ public class InterviewService {
                 %s
                 """.formatted(resumeContext, jdContext);
 
-        String greeting = chatClientBuilder.build().prompt(prompt).call().content();
+        String greeting = llmRetryHelper.execute(
+                () -> chatClientBuilder.build().prompt(prompt).call().content());
         chatMemory.add(sessionId, List.of(new AssistantMessage(greeting)));
         return greeting;
     }
@@ -113,12 +116,12 @@ public class InterviewService {
         chatMemory.add(sessionId, List.of(new UserMessage(userMessage)));
         List<Message> history = chatMemory.get(sessionId);
 
-        String reply = chatClientBuilder.build()
+        String reply = llmRetryHelper.execute(() -> chatClientBuilder.build()
                 .prompt()
                 .system(systemPrompt)
                 .messages(history)
                 .call()
-                .content();
+                .content());
 
         chatMemory.add(sessionId, List.of(new AssistantMessage(reply)));
 
@@ -207,7 +210,8 @@ public class InterviewService {
                 （建议是否通过）
                 """.formatted(jdContext.isBlank() ? "" : jdContext + "\n", dialogue);
 
-        return chatClientBuilder.build().prompt(prompt).call().content();
+        return llmRetryHelper.execute(
+                () -> chatClientBuilder.build().prompt(prompt).call().content());
     }
 
     private String buildSystemPrompt(InterviewPhase phase, int turn,

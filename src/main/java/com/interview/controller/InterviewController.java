@@ -47,6 +47,10 @@ public class InterviewController {
     @PostMapping("/chat")
     public Map<String, Object> chat(@RequestBody Map<String, String> body) {
         String sessionId = body.get("sessionId");
+        if (!rateLimiterService.tryAcquireGlobal()) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                    "服务繁忙，请稍后再试");
+        }
         if (!rateLimiterService.tryAcquire(sessionId)) {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
                     "请求过于频繁，请稍后再试（每分钟最多 10 次）");

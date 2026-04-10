@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.stereotype.Service;
+import com.interview.config.LlmRetryHelper;
 
 /**
  * 查询重写：将用户的口语化回答改写为检索友好的技术关键词 query，
@@ -15,6 +16,7 @@ import org.springframework.stereotype.Service;
 public class QueryRewriteService {
 
     private final ChatClient.Builder chatClientBuilder;
+    private final LlmRetryHelper llmRetryHelper;
 
     /**
      * 将用户回答改写为适合向量检索的技术 query。
@@ -32,7 +34,8 @@ public class QueryRewriteService {
                 """.formatted(userAnswer);
 
         try {
-            String rewritten = chatClientBuilder.build().prompt(prompt).call().content();
+            String rewritten = llmRetryHelper.execute(
+                    () -> chatClientBuilder.build().prompt(prompt).call().content());
             if (rewritten != null && !rewritten.isBlank()) {
                 log.info("[查询重写] 原始: {} → 改写: {}", userAnswer, rewritten.trim());
                 return rewritten.trim();

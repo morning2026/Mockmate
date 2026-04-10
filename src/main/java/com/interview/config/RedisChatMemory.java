@@ -31,12 +31,15 @@ public class RedisChatMemory implements ChatMemory {
 
     private final StringRedisTemplate redis;
     private final ChatClient.Builder  chatClientBuilder;
+    private final LlmRetryHelper      llmRetryHelper;
     private final ObjectMapper        objectMapper = new ObjectMapper();
     private final int                 maxMessages;
 
-    public RedisChatMemory(StringRedisTemplate redis, ChatClient.Builder chatClientBuilder, int maxMessages) {
+    public RedisChatMemory(StringRedisTemplate redis, ChatClient.Builder chatClientBuilder,
+                           LlmRetryHelper llmRetryHelper, int maxMessages) {
         this.redis             = redis;
         this.chatClientBuilder = chatClientBuilder;
+        this.llmRetryHelper    = llmRetryHelper;
         this.maxMessages       = maxMessages;
     }
 
@@ -138,7 +141,8 @@ public class RedisChatMemory implements ChatMemory {
                 %s
                 """.formatted(dialogue);
         try {
-            String result = chatClientBuilder.build().prompt(prompt).call().content();
+            String result = llmRetryHelper.execute(
+                    () -> chatClientBuilder.build().prompt(prompt).call().content());
             return (result != null && !result.isBlank()) ? result.trim() : dialogue;
         } catch (Exception e) {
             log.warn("[RedisChatMemory] 摘要压缩失败，保留原文: {}", e.getMessage());
