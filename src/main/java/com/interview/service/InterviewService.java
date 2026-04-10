@@ -37,10 +37,10 @@ public class InterviewService {
 
     // 每个阶段最多几轮（兜底上限）
     private static final Map<InterviewPhase, Integer> PHASE_MAX_TURNS = Map.of(
-            InterviewPhase.INTRO,      1,
+            InterviewPhase.INTRO,      2,
             InterviewPhase.PROJECT,    4,
             InterviewPhase.KNOWLEDGE,  4,
-            InterviewPhase.CODING,     2
+            InterviewPhase.CODING,     3
     );
 
     public void registerJd(String sessionId, String jobDescription) {
@@ -242,7 +242,7 @@ public class InterviewService {
                     - 不得只评价不出题
                     要求候选人先描述思路，再写 Java 代码。
                     直接出题，不要说"好的，我们进入代码环节"之类的过渡语。
-                    """.formatted(turn + 1, PHASE_MAX_TURNS.get(InterviewPhase.CODING));
+                    """.formatted(Math.max(1, turn), PHASE_MAX_TURNS.get(InterviewPhase.CODING) - 1);
             case DONE -> """
                     【面试结束】
                     面试已经结束，说一句简短温暖的结束语（1-2句话）。
