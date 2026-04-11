@@ -144,12 +144,7 @@ public class ResumeService {
             log.info("简历解析完成，共写入 {} 条记忆，sessionId={}", entries.size(), sessionId);
         }
 
-        // targetCompany 存入长期记忆
-        if (targetCompany != null && !targetCompany.isBlank()) {
-            memoryService.addMemory("目标公司：" + targetCompany, "target", sessionId);
-        }
-
-        // JD 不存向量库，由 InterviewService 持有（公司维度数据，非用户记忆）
+        // targetCompany 和 JD 均不存向量库，由 InterviewService 内存持有（查询过滤条件，非用户记忆）
 
         return sessionId;
     }

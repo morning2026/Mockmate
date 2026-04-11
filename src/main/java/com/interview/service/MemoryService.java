@@ -228,6 +228,27 @@ public class MemoryService {
         return count != null && count > 0;
     }
 
+    /**
+     * 简历语义检索：在指定 sessionId 的四类简历块中做向量检索，返回 topK 条。
+     * session_id + type 两个过滤条件，ef_search 补偿 2。
+     * query 为空时退化为全量拉取（兜底）。
+     */
+    @Transactional(readOnly = true)
+    public List<Document> searchResume(String sessionId, String query, int topK) {
+        if (query == null || query.isBlank()) {
+            return listDocumentsByType(sessionId, null);
+        }
+        setEfSearch(2);
+        String filterExpr = "session_id == '" + sessionId + "' && " +
+                "(type == 'intro' || type == 'tech_stack' || type == 'project' || type == 'resume')";
+        SearchRequest req = SearchRequest.builder()
+                .query(query)
+                .topK(topK)
+                .filterExpression(filterExpr)
+                .build();
+        return vectorStore.similaritySearch(req);
+    }
+
     public List<Document> listDocumentsByType(String sessionId, String type) {
         StringBuilder sql = new StringBuilder(
                 "SELECT id, content FROM vector_store WHERE 1=1");
@@ -257,49 +278,19 @@ public class MemoryService {
     }
 
     /**
-     * 检索指定公司的面经，按时间倒序（最新最有参考价值）取最近 recentN 条 id，
-     * 再对这些 id 做向量检索，返回与 query 最相关的 topK 条。
-     * 阶段五接入后供 InterviewService CODING/KNOWLEDGE 阶段调用。
+     * 检索指定公司的面经，按语义相关性返回 topK 条。
+     * type + target_company 两个过滤条件，ef_search 补偿 2。
      */
     @Transactional(readOnly = true)
-    public List<Document> searchExperience(String query, String targetCompany, int recentN, int topK) {
-        // 1. 取该公司最新 recentN 条面经 id（时间倒序）
-        List<String> recentIds = jdbcTemplate.queryForList(
-                "SELECT id FROM memory_meta WHERE type = 'interview_experience' AND target_company = ? ORDER BY created_at DESC LIMIT ?",
-                String.class, targetCompany, recentN
-        );
-        if (recentIds.isEmpty()) return List.of();
-
-        // 2. 仅在这批 id 里做向量检索（ef_search 动态补偿：1个 company 过滤）
-        setEfSearch(1);
-        String idFilter = recentIds.stream()
-                .map(id -> "'" + id + "'")
-                .collect(Collectors.joining(","));
-        // Spring AI filterExpression 不支持 IN，改用 JdbcTemplate 直接查 vector_store
-        String sql = """
-                SELECT id, content
-                FROM vector_store
-                WHERE id IN (%s)
-                ORDER BY embedding <=> (
-                    SELECT embedding FROM vector_store WHERE id = ? LIMIT 1
-                )
-                LIMIT ?
-                """.formatted(idFilter);
-        // 简化：直接返回最新 topK 条内容（向量检索需要 query 的 embedding，此处预留接口，
-        // 阶段五实现时改为真正的向量排序）
-        String simpleSql = """
-                SELECT id, content FROM vector_store
-                WHERE id IN (%s)
-                LIMIT ?
-                """.formatted(idFilter);
-        return jdbcTemplate.query(simpleSql, (rs, i) ->
-                Document.builder()
-                        .id(rs.getString("id"))
-                        .text(rs.getString("content"))
-                        .metadata(Map.of("type", "interview_experience", "target_company", targetCompany))
-                        .build(),
-                topK
-        );
+    public List<Document> searchExperience(String query, String targetCompany, int topK) {
+        setEfSearch(2);
+        String filterExpr = "type == 'interview_experience' && target_company == '" + targetCompany + "'";
+        SearchRequest req = SearchRequest.builder()
+                .query(query)
+                .topK(topK)
+                .filterExpression(filterExpr)
+                .build();
+        return vectorStore.similaritySearch(req);
     }
 
     // ---- 私有工具方法 ----

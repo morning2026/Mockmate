@@ -62,6 +62,7 @@ temp/
 *.sqlite
 *.sql
 *.txt
-MockmateDevelop.md
+*.md
+!README.md
 data/
 database/

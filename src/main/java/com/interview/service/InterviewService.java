@@ -68,7 +68,7 @@ public class InterviewService {
         phaseStore.put(sessionId, InterviewPhase.INTRO);
         turnStore.put(sessionId, 0);
 
-        String resumeContext = buildResumeContext(sessionId);
+        String resumeContext = buildResumeContext(sessionId, null);
         String jdContext = buildJdContext(sessionId);
 
         String prompt = """
@@ -93,11 +93,10 @@ public class InterviewService {
      * 多轮面试对话，返回 {reply, phase, finished} 或含 autoReply
      */
     public Map<String, Object> chat(String sessionId, String userMessage) {
-        //InterviewPhase phase = phaseStore.getOrDefault(sessionId, InterviewPhase.INTRO);
-        InterviewPhase phase = InterviewPhase.KNOWLEDGE;
+        InterviewPhase phase = phaseStore.getOrDefault(sessionId, InterviewPhase.INTRO);
         int turn = turnStore.getOrDefault(sessionId, 0);
 
-        String resumeContext = buildResumeContext(sessionId);
+        String resumeContext = buildResumeContext(sessionId, userMessage);
         String jdContext = buildJdContext(sessionId);
 
         // KNOWLEDGE 阶段：查询重写 + 混合检索（BM25 + 向量）双路召回
@@ -271,12 +270,8 @@ public class InterviewService {
                 """.formatted(resumeContext, jdContext, phaseInstruction);
     }
 
-    private String buildResumeContext(String sessionId) {
-        List<Document> docs = new java.util.ArrayList<>();
-        docs.addAll(memoryService.listDocumentsByType(sessionId, "intro"));
-        docs.addAll(memoryService.listDocumentsByType(sessionId, "tech_stack"));
-        docs.addAll(memoryService.listDocumentsByType(sessionId, "project"));
-        docs.addAll(memoryService.listDocumentsByType(sessionId, "resume"));
+    private String buildResumeContext(String sessionId, String query) {
+        List<Document> docs = memoryService.searchResume(sessionId, query, 5);
         if (docs.isEmpty()) return "（暂无简历信息）";
         return docs.stream().map(Document::getText).collect(Collectors.joining("\n"));
     }
