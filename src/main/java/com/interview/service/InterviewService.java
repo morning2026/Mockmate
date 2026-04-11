@@ -24,8 +24,8 @@ public class InterviewService {
 
     private final ChatClient.Builder chatClientBuilder;
     private final ChatMemory chatMemory;
-    private final QueryRewriteService queryRewriteService;
     private final LlmRetryHelper llmRetryHelper;
+    private final KnowledgeSearchTool knowledgeSearchTool;
 
     @Resource
     private final MemoryService memoryService;
@@ -93,20 +93,17 @@ public class InterviewService {
      * 多轮面试对话，返回 {reply, phase, finished} 或含 autoReply
      */
     public Map<String, Object> chat(String sessionId, String userMessage) {
-        InterviewPhase phase = phaseStore.getOrDefault(sessionId, InterviewPhase.INTRO);
+//        InterviewPhase phase = phaseStore.getOrDefault(sessionId, InterviewPhase.INTRO);
+        InterviewPhase phase = InterviewPhase.KNOWLEDGE;
         int turn = turnStore.getOrDefault(sessionId, 0);
 
         String resumeContext = buildResumeContext(sessionId, userMessage);
         String jdContext = buildJdContext(sessionId);
 
-        // KNOWLEDGE 阶段：查询重写 + 混合检索（BM25 + 向量）双路召回
+        // KNOWLEDGE 阶段：由 LLM 通过 Function Calling 按需召回知识库（见 KnowledgeSearchTool）
         // CODING 阶段：检索公司高频题，type=coding_problem（阶段五接入 MCP 后填充数据）
         String knowledgeContext = "";
-        if (phase == InterviewPhase.KNOWLEDGE) {
-            String rewrittenQuery = queryRewriteService.rewrite(userMessage);
-            List<Document> knowledgeDocs = memoryService.hybridSearchKnowledge(rewrittenQuery, 5);
-            knowledgeContext = knowledgeDocs.stream().map(Document::getText).collect(Collectors.joining("\n"));
-        } else if (phase == InterviewPhase.CODING) {
+        if (phase == InterviewPhase.CODING) {
             // 阶段五：从 type=coding_problem 按 targetCompany 检索高频题，此处暂留空
             knowledgeContext = "";
         }
@@ -116,12 +113,24 @@ public class InterviewService {
         chatMemory.add(sessionId, List.of(new UserMessage(userMessage)));
         List<Message> history = chatMemory.get(sessionId);
 
-        String reply = llmRetryHelper.execute(() -> chatClientBuilder.build()
-                .prompt()
-                .system(systemPrompt)
-                .messages(history)
-                .call()
-                .content());
+        // KNOWLEDGE 阶段注册工具，让 LLM 自主决定是否召回知识库
+        String reply;
+        if (phase == InterviewPhase.KNOWLEDGE) {
+            reply = llmRetryHelper.execute(() -> chatClientBuilder.build()
+                    .prompt()
+                    .system(systemPrompt)
+                    .messages(history)
+                    .tools(knowledgeSearchTool)
+                    .call()
+                    .content());
+        } else {
+            reply = llmRetryHelper.execute(() -> chatClientBuilder.build()
+                    .prompt()
+                    .system(systemPrompt)
+                    .messages(history)
+                    .call()
+                    .content());
+        }
 
         chatMemory.add(sessionId, List.of(new AssistantMessage(reply)));
 
@@ -135,6 +144,7 @@ public class InterviewService {
 
         if (phase == InterviewPhase.DONE) {
             // DONE 阶段不再推进，turn 也不计数
+            nextTurn = turn;
         } else if (nextTurn >= PHASE_MAX_TURNS.getOrDefault(phase, 99)) {
             nextPhase = phase.next();
             phaseStore.put(sessionId, nextPhase);
@@ -228,16 +238,14 @@ public class InterviewService {
                     """.formatted(turn + 1, PHASE_MAX_TURNS.get(InterviewPhase.PROJECT));
             case KNOWLEDGE -> """
                     【当前阶段：技术八股，第 %d/%d 轮】
-                    必须从下面的知识点列表中选一条，考察候选人对该知识点的概念理解和原理。
+                    你有一个工具 searchKnowledge(query)，可以从 Java 知识库中检索相关知识点。
+                    请先调用工具获取知识点，再从中选一条提问。
                     严格要求：
                     - 只问概念、原理、区别、使用场景，不要要求候选人写任何代码
                     - 不要出编程题，不要说"请手写"、"请实现"、"写出代码"
-                    - 不要出场景题，不要自己发挥，严格基于以下知识点提问
+                    - 不要出场景题，不要自己发挥，严格基于工具返回的知识点提问
                     直接提问，不要说"好的，我们进入八股环节"之类的过渡语。
-
-                    可选知识点（从中选一条）：
-                    %s
-                    """.formatted(turn + 1, PHASE_MAX_TURNS.get(InterviewPhase.KNOWLEDGE), knowledgeContext);
+                    """.formatted(turn + 1, PHASE_MAX_TURNS.get(InterviewPhase.KNOWLEDGE));
             case CODING -> """
                     【当前阶段：手撕代码，第 %d/%d 轮】
                     可以先简短评价候选人上一个回答（1句话），然后必须出一道全新的 Java 编程题。
