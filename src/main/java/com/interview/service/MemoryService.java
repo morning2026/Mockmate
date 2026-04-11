@@ -266,6 +266,7 @@ public class MemoryService {
 
     /**
      * 写入一条面经记忆（公共数据，按 targetCompany 关联，无 sessionId）。
+     * 写入前做轻量清洗：去掉非技术噪音行，保留考点和问题描述。
      * 阶段五 MCP 拉取面经后调用此方法。
      */
     public String addExperienceMemory(String content, String targetCompany) {
