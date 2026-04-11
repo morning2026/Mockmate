@@ -88,12 +88,26 @@ public class MemoryController {
     }
 
     /**
-     * 清空某个会话的短期记忆（对话历史）
-     * DELETE /memory/short/clear?sessionId=xxx
+     * 写入一条面经（公共数据，按公司关联）
+     * POST /memory/experience/add
+     * body: { "content": "...", "targetCompany": "字节跳动" }
      */
-    @DeleteMapping("/short/clear")
-    public Map<String, String> clearShort(@RequestParam String sessionId) {
-        chatMemory.clear(sessionId);
-        return Map.of("status", "ok");
+    @PostMapping("/experience/add")
+    public Map<String, String> addExperience(@RequestBody Map<String, String> body) {
+        String id = memoryService.addExperienceMemory(body.get("content"), body.get("targetCompany"));
+        return Map.of("status", "ok", "id", id);
+    }
+
+    /**
+     * 检索指定公司面经
+     * POST /memory/experience/search
+     * body: { "query": "...", "targetCompany": "字节跳动", "topK": "5" }
+     */
+    @PostMapping("/experience/search")
+    public List<String> searchExperience(@RequestBody Map<String, String> body) {
+        int topK = Integer.parseInt(body.getOrDefault("topK", "5"));
+        return memoryService.searchExperience(body.get("query"), body.get("targetCompany"), topK)
+                .stream().map(d -> d.getText()).toList();
     }
 }
+
