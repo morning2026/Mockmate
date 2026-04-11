@@ -265,9 +265,25 @@ public class MemoryService {
     }
 
     /**
+     * 清空指定公司的所有面经（overwrite 时调用）
+     */
+    public void clearExperience(String targetCompany) {
+        List<String> ids = jdbcTemplate.queryForList(
+                "SELECT id FROM memory_meta WHERE type = 'interview_experience' AND target_company = ?",
+                String.class, targetCompany
+        );
+        if (ids.isEmpty()) return;
+        vectorStore.delete(ids);
+        jdbcTemplate.update(
+                "DELETE FROM memory_meta WHERE type = 'interview_experience' AND target_company = ?",
+                targetCompany
+        );
+        log.info("[面经清空] targetCompany={} 删除 {} 条", targetCompany, ids.size());
+    }
+
+    /**
      * 写入一条面经记忆（公共数据，按 targetCompany 关联，无 sessionId）。
-     * 写入前做轻量清洗：去掉非技术噪音行，保留考点和问题描述。
-     * 阶段五 MCP 拉取面经后调用此方法。
+     * 阶段五接入后调用此方法。
      */
     public String addExperienceMemory(String content, String targetCompany) {
         String id = UUID.randomUUID().toString();

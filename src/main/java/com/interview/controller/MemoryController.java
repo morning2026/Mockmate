@@ -2,9 +2,9 @@ package com.interview.controller;
 
 import com.interview.model.MemoryMeta;
 import com.interview.service.MemoryService;
+import com.interview.service.NowcoderService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.web.bind.annotation.*;
 
@@ -19,7 +19,7 @@ public class MemoryController {
 
     private final MemoryService memoryService;
     private final ChatMemory chatMemory;
-    private final ChatClient.Builder chatClientBuilder;
+    private final NowcoderService nowcoderService;
 
     /**
      * 固化长期记忆
@@ -101,28 +101,10 @@ public class MemoryController {
     public Map<String, String> addExperience(@RequestBody Map<String, String> body) {
         String raw = body.get("content");
         String targetCompany = body.get("targetCompany");
-        String cleaned = extractTechPoints(raw);
+        String cleaned = nowcoderService.extractTechPoints(raw);
         log.info("[面经清洗] 原始长度={} 清洗后长度={}", raw.length(), cleaned.length());
         String id = memoryService.addExperienceMemory(cleaned, targetCompany);
         return Map.of("status", "ok", "id", id);
-    }
-
-    private String extractTechPoints(String content) {
-        String prompt = """
-                从以下面经原文中提取技术考点，只保留被问到的技术问题、知识点、手撕题目。
-                去掉面试流程、面试官态度、薪资待遇、自我介绍、个人感受等非技术内容。
-                直接输出提取结果，每条一行，不加序号和多余说明。
-
-                面经原文：
-                %s
-                """.formatted(content);
-        try {
-            String result = chatClientBuilder.build().prompt(prompt).call().content();
-            return (result == null || result.isBlank()) ? content : result;
-        } catch (Exception e) {
-            log.warn("[面经清洗] LLM 调用失败，使用原文: {}", e.getMessage());
-            return content;
-        }
     }
 
     /**
