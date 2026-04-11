@@ -22,16 +22,26 @@ public class InterviewController {
     /**
      * 上传简历，开始面试
      * POST /interview/start
-     * body: { "resume": "简历全文", "targetCompany": "字节跳动" }
+     * body: {
+     *   "resume": "简历全文（复用 sessionId 时可省略）",
+     *   "targetCompany": "字节跳动（可选）",
+     *   "jobDescription": "...（可选）",
+     *   "sessionId": "已有 session（可选）——传入则尝试复用已有简历，跳过 LLM 解析"
+     * }
      * resp: { "sessionId": "uuid", "greeting": "面试官开场白..." }
      */
     @PostMapping("/start")
     public Map<String, String> start(@RequestBody Map<String, String> body) {
-        String resume = body.get("resume");
+        String resume = body.getOrDefault("resume", "");
         String targetCompany = body.getOrDefault("targetCompany", "");
         String jobDescription = body.getOrDefault("jobDescription", "");
+        String existingSessionId = body.get("sessionId"); // null 表示全新面试
 
-        String sessionId = resumeService.processResume(resume, targetCompany);
+        if (resume.isBlank() && (existingSessionId == null || existingSessionId.isBlank())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请提供简历内容或已有 sessionId");
+        }
+
+        String sessionId = resumeService.processResume(resume, targetCompany, existingSessionId);
         interviewService.registerJd(sessionId, jobDescription);
         String greeting = interviewService.startInterview(sessionId);
 

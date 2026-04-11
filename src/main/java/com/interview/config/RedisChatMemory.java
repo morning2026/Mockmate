@@ -17,7 +17,6 @@ import java.util.Map;
 
 /**
  * 基于 Redis 的滑动窗口 ChatMemory，支持重启恢复。
- *
  * 策略：
  * - 每个 sessionId 对应一个 Redis List，存储最近 maxMessages 条消息（JSON 序列化）
  * - 超出窗口时，将溢出的旧消息用 LLM 压缩为一条摘要 SystemMessage 保留语义

@@ -93,7 +93,8 @@ public class InterviewService {
      * 多轮面试对话，返回 {reply, phase, finished} 或含 autoReply
      */
     public Map<String, Object> chat(String sessionId, String userMessage) {
-        InterviewPhase phase = phaseStore.getOrDefault(sessionId, InterviewPhase.INTRO);
+        //InterviewPhase phase = phaseStore.getOrDefault(sessionId, InterviewPhase.INTRO);
+        InterviewPhase phase = InterviewPhase.KNOWLEDGE;
         int turn = turnStore.getOrDefault(sessionId, 0);
 
         String resumeContext = buildResumeContext(sessionId);

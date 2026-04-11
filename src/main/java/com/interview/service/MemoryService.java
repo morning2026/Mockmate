@@ -108,7 +108,8 @@ public class MemoryService {
     }
 
     /**
-     * 语义检索，支持 type / sessionId 元数据过滤
+     * 语义检索，支持 type / sessionId 元数据过滤。
+     * @Transactional 保证 SET LOCAL hnsw.ef_search 与向量查询在同一事务/连接内生效。
      */
     @Transactional(readOnly = true)
     public List<Document> searchMemories(String query, String type, String sessionId, int topK) {
@@ -129,7 +130,7 @@ public class MemoryService {
         int ef = filterCount >= 2 ? EF_SEARCH_TWO_FILTERS : EF_SEARCH_ONE_FILTER;
         try {
             jdbcTemplate.execute("SET LOCAL hnsw.ef_search = " + ef);
-            log.debug("[efSearch] filterCount={} → hnsw.ef_search={}", filterCount, ef);
+            log.info("[efSearch] filterCount={} → hnsw.ef_search={}", filterCount, ef);
         } catch (Exception e) {
             log.warn("[efSearch] SET LOCAL 失败，使用默认值 {}: {}", EF_SEARCH_DEFAULT, e.getMessage());
         }
@@ -215,6 +216,18 @@ public class MemoryService {
         }
     }
 
+    /**
+     * 检查某 sessionId 是否已有简历数据（intro/project/tech_stack/resume 任意一类）。
+     * 用于 processResume 的幂等判断，避免重复解析写入。
+     */
+    public boolean hasResumeData(String sessionId) {
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM memory_meta WHERE session_id = ? AND type IN ('intro','project','tech_stack','resume')",
+                Integer.class, sessionId
+        );
+        return count != null && count > 0;
+    }
+
     public List<Document> listDocumentsByType(String sessionId, String type) {
         StringBuilder sql = new StringBuilder(
                 "SELECT id, content FROM vector_store WHERE 1=1");
@@ -230,6 +243,65 @@ public class MemoryService {
         });
     }
 
+    /**
+     * 写入一条面经记忆（公共数据，按 targetCompany 关联，无 sessionId）。
+     * 阶段五 MCP 拉取面经后调用此方法。
+     */
+    public String addExperienceMemory(String content, String targetCompany) {
+        String id = UUID.randomUUID().toString();
+        Document doc = buildExperienceDocument(id, content, targetCompany);
+        vectorStore.add(List.of(doc));
+        insertExperienceMeta(id, targetCompany, "interview_experience", content);
+        log.info("[面经写入] targetCompany={} id={}", targetCompany, id);
+        return id;
+    }
+
+    /**
+     * 检索指定公司的面经，按时间倒序（最新最有参考价值）取最近 recentN 条 id，
+     * 再对这些 id 做向量检索，返回与 query 最相关的 topK 条。
+     * 阶段五接入后供 InterviewService CODING/KNOWLEDGE 阶段调用。
+     */
+    @Transactional(readOnly = true)
+    public List<Document> searchExperience(String query, String targetCompany, int recentN, int topK) {
+        // 1. 取该公司最新 recentN 条面经 id（时间倒序）
+        List<String> recentIds = jdbcTemplate.queryForList(
+                "SELECT id FROM memory_meta WHERE type = 'interview_experience' AND target_company = ? ORDER BY created_at DESC LIMIT ?",
+                String.class, targetCompany, recentN
+        );
+        if (recentIds.isEmpty()) return List.of();
+
+        // 2. 仅在这批 id 里做向量检索（ef_search 动态补偿：1个 company 过滤）
+        setEfSearch(1);
+        String idFilter = recentIds.stream()
+                .map(id -> "'" + id + "'")
+                .collect(Collectors.joining(","));
+        // Spring AI filterExpression 不支持 IN，改用 JdbcTemplate 直接查 vector_store
+        String sql = """
+                SELECT id, content
+                FROM vector_store
+                WHERE id IN (%s)
+                ORDER BY embedding <=> (
+                    SELECT embedding FROM vector_store WHERE id = ? LIMIT 1
+                )
+                LIMIT ?
+                """.formatted(idFilter);
+        // 简化：直接返回最新 topK 条内容（向量检索需要 query 的 embedding，此处预留接口，
+        // 阶段五实现时改为真正的向量排序）
+        String simpleSql = """
+                SELECT id, content FROM vector_store
+                WHERE id IN (%s)
+                LIMIT ?
+                """.formatted(idFilter);
+        return jdbcTemplate.query(simpleSql, (rs, i) ->
+                Document.builder()
+                        .id(rs.getString("id"))
+                        .text(rs.getString("content"))
+                        .metadata(Map.of("type", "interview_experience", "target_company", targetCompany))
+                        .build(),
+                topK
+        );
+    }
+
     // ---- 私有工具方法 ----
 
     private Document buildDocument(String id, String content, String type, String sessionId) {
@@ -239,10 +311,24 @@ public class MemoryService {
         return Document.builder().id(id).text(content).metadata(meta).build();
     }
 
+    private Document buildExperienceDocument(String id, String content, String targetCompany) {
+        Map<String, Object> meta = new HashMap<>();
+        meta.put("type", "interview_experience");
+        meta.put("target_company", targetCompany);
+        return Document.builder().id(id).text(content).metadata(meta).build();
+    }
+
     private void insertMeta(String id, String sessionId, String type, String content) {
         jdbcTemplate.update(
                 "INSERT INTO memory_meta(id, session_id, type, summary, created_at) VALUES (?,?,?,?,?)",
                 id, sessionId, type, summary(content), LocalDateTime.now()
+        );
+    }
+
+    private void insertExperienceMeta(String id, String targetCompany, String type, String content) {
+        jdbcTemplate.update(
+                "INSERT INTO memory_meta(id, session_id, type, summary, target_company, created_at) VALUES (?,?,?,?,?,?)",
+                id, null, type, summary(content), targetCompany, LocalDateTime.now()
         );
     }
 

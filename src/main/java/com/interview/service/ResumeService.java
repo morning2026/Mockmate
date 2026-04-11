@@ -19,11 +19,28 @@ public class ResumeService {
     private final LlmRetryHelper llmRetryHelper;
 
     /**
-     * 解析简历文本，生成 sessionId，拆分写入长期记忆
-     * 返回 sessionId
+     * 解析简历文本，写入长期记忆，返回 sessionId。
+     *
+     * @param resumeText       简历全文
+     * @param targetCompany    目标公司（可为空）
+     * @param existingSessionId 若非空，先检查该 session 是否已有简历数据；
+     *                          有则直接复用，跳过 LLM 解析；无则仍走解析流程并沿用该 sessionId。
      */
-    public String processResume(String resumeText, String targetCompany) {
-        String sessionId = UUID.randomUUID().toString();
+    public String processResume(String resumeText, String targetCompany, String existingSessionId) {
+
+        // 复用逻辑：existingSessionId 不为空时，先查是否已有简历记忆
+        if (existingSessionId != null && !existingSessionId.isBlank()) {
+            boolean hasResume = memoryService.hasResumeData(existingSessionId);
+            if (hasResume) {
+                log.info("[简历复用] sessionId={} 已有简历数据，跳过解析", existingSessionId);
+                return existingSessionId;
+            }
+            log.info("[简历复用] sessionId={} 无简历数据，继续解析写入", existingSessionId);
+        }
+
+        String sessionId = (existingSessionId != null && !existingSessionId.isBlank())
+                ? existingSessionId
+                : UUID.randomUUID().toString();
 
         // 用 LLM 将简历拆分为结构化记忆条目
         String extractPrompt = """
