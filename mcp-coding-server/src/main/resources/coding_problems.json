@@ -1,0 +1,58 @@
+[
+  {
+    "company": "字节跳动",
+    "title": "LRU 缓存",
+    "difficulty": "中等",
+    "frequency": 95,
+    "tags": ["链表", "哈希表", "设计"],
+    "description": "实现一个满足 LRU 约束的数据结构，支持 get 和 put 操作，均要求 O(1) 时间复杂度。"
+  },
+  {
+    "company": "字节跳动",
+    "title": "二叉树的层序遍历",
+    "difficulty": "中等",
+    "frequency": 90,
+    "tags": ["树", "BFS", "队列"],
+    "description": "给你二叉树的根节点 root，返回其节点值的层序遍历结果（逐层，从左到右）。"
+  },
+  {
+    "company": "字节跳动",
+    "title": "最长无重复子串",
+    "difficulty": "中等",
+    "frequency": 88,
+    "tags": ["滑动窗口", "哈希表", "字符串"],
+    "description": "给定一个字符串 s，找出其中不含重复字符的最长子串的长度。"
+  },
+  {
+    "company": "美团",
+    "title": "三数之和",
+    "difficulty": "中等",
+    "frequency": 88,
+    "tags": ["数组", "双指针", "排序"],
+    "description": "给你一个整数数组 nums，判断是否存在三元组使得和为 0，返回所有不重复的三元组。"
+  },
+  {
+    "company": "美团",
+    "title": "合并区间",
+    "difficulty": "中等",
+    "frequency": 82,
+    "tags": ["数组", "排序"],
+    "description": "以数组 intervals 表示若干个区间，请合并所有重叠的区间，返回不重叠的区间数组。"
+  },
+  {
+    "company": "阿里巴巴",
+    "title": "接雨水",
+    "difficulty": "困难",
+    "frequency": 91,
+    "tags": ["数组", "双指针", "动态规划", "单调栈"],
+    "description": "给定 n 个非负整数表示每个宽度为 1 的柱子的高度图，计算按此排列的柱子，下雨之后能接多少雨水。"
+  },
+  {
+    "company": "阿里巴巴",
+    "title": "全排列",
+    "difficulty": "中等",
+    "frequency": 85,
+    "tags": ["回溯", "数组"],
+    "description": "给定一个不含重复数字的数组 nums，返回其所有可能的全排列。"
+  }
+]

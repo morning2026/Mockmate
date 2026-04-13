@@ -1,0 +1,9 @@
+spring:
+  ai:
+    mcp:
+      server:
+        name: coding-problem-server
+        version: 1.0.0
+
+server:
+  port: 8081
