@@ -43,6 +43,7 @@ public class InterviewController {
 
         String sessionId = resumeService.processResume(resume, targetCompany, existingSessionId);
         interviewService.registerJd(sessionId, jobDescription);
+        interviewService.registerCompany(sessionId, targetCompany);
         String greeting = interviewService.startInterview(sessionId);
 
         return Map.of("sessionId", sessionId, "greeting", greeting);
@@ -88,6 +89,7 @@ public class InterviewController {
     public Map<String, String> end(@RequestBody Map<String, String> body) {
         String sessionId = body.get("sessionId");
         String report = interviewService.generateReport(sessionId);
+        interviewService.writeReportToExcel(sessionId, report);
         return Map.of("report", report);
     }
 }

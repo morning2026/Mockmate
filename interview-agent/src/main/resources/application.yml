@@ -32,6 +32,13 @@ spring:
         distance-type: COSINE_DISTANCE
         dimensions: 1024           # text-embedding-v3 维度
 
+    mcp:
+      client:
+        sse:
+          connections:
+            coding-server:
+              url: http://localhost:8081
+
 server:
   port: 8080
 

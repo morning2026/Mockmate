@@ -9,9 +9,13 @@ import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.document.Document;
+import org.springframework.ai.mcp.SyncMcpToolCallbackProvider;
+import org.springframework.ai.tool.ToolCallback;
 import org.springframework.stereotype.Service;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.interview.config.LlmRetryHelper;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -26,12 +30,16 @@ public class InterviewService {
     private final ChatMemory chatMemory;
     private final LlmRetryHelper llmRetryHelper;
     private final KnowledgeSearchTool knowledgeSearchTool;
+    private final SyncMcpToolCallbackProvider mcpToolCallbackProvider;
+    private final ObjectMapper objectMapper;
 
     @Resource
     private final MemoryService memoryService;
 
-    // 公司 JD，阶段四由 MCP 替换
+    // 公司 JD
     private final Map<String, String> jdStore = new ConcurrentHashMap<>();
+    // 目标公司名（CODING 阶段按公司检索题目）
+    private final Map<String, String> companyStore = new ConcurrentHashMap<>();
     // 面试阶段状态
     private final Map<String, InterviewPhase> phaseStore = new ConcurrentHashMap<>();
     // 当前阶段已用轮数
@@ -51,6 +59,12 @@ public class InterviewService {
         }
     }
 
+    public void registerCompany(String sessionId, String targetCompany) {
+        if (targetCompany != null && !targetCompany.isBlank()) {
+            companyStore.put(sessionId, targetCompany);
+        }
+    }
+
     /** 调试用：返回当前 phase / turn / maxTurns */
     public Map<String, Object> getStatus(String sessionId) {
         InterviewPhase phase = phaseStore.getOrDefault(sessionId, InterviewPhase.INTRO);
@@ -67,6 +81,23 @@ public class InterviewService {
     public String startInterview(String sessionId) {
         phaseStore.put(sessionId, InterviewPhase.INTRO);
         turnStore.put(sessionId, 0);
+
+        // 通过 MCP 拉取目标公司高频题，写入 PGVector（type=coding_problem）
+        String company = companyStore.getOrDefault(sessionId, "");
+        if (!company.isBlank()) {
+            try {
+                String problems = llmRetryHelper.execute(() ->
+                        chatClientBuilder.build()
+                                .prompt("调用 fetchCodingProblems 工具，查询公司：" + company)
+                                .tools(mcpToolCallbackProvider.getToolCallbacks())
+                                .call()
+                                .content());
+                memoryService.saveCodingProblems(sessionId, company, problems);
+                log.info("[MCP] 题库写入完成 company={}", company);
+            } catch (Exception e) {
+                log.warn("[MCP] 题库拉取失败，CODING 阶段将无题库注入: {}", e.getMessage());
+            }
+        }
 
         String resumeContext = buildResumeContext(sessionId, null);
         String jdContext = buildJdContext(sessionId);
@@ -93,19 +124,21 @@ public class InterviewService {
      * 多轮面试对话，返回 {reply, phase, finished} 或含 autoReply
      */
     public Map<String, Object> chat(String sessionId, String userMessage) {
-//        InterviewPhase phase = phaseStore.getOrDefault(sessionId, InterviewPhase.INTRO);
-        InterviewPhase phase = InterviewPhase.KNOWLEDGE;
+        InterviewPhase phase = phaseStore.getOrDefault(sessionId, InterviewPhase.INTRO);
         int turn = turnStore.getOrDefault(sessionId, 0);
 
         String resumeContext = buildResumeContext(sessionId, userMessage);
         String jdContext = buildJdContext(sessionId);
 
         // KNOWLEDGE 阶段：由 LLM 通过 Function Calling 按需召回知识库（见 KnowledgeSearchTool）
-        // CODING 阶段：检索公司高频题，type=coding_problem（阶段五接入 MCP 后填充数据）
+        // CODING 阶段：通过 MCP 工具按 targetCompany 检索高频题注入 system prompt
         String knowledgeContext = "";
         if (phase == InterviewPhase.CODING) {
-            // 阶段五：从 type=coding_problem 按 targetCompany 检索高频题，此处暂留空
-            knowledgeContext = "";
+            String company = companyStore.getOrDefault(sessionId, "");
+            if (!company.isBlank()) {
+                List<Document> codingDocs = memoryService.searchCodingProblems(sessionId, company, userMessage, 3);
+                knowledgeContext = codingDocs.stream().map(Document::getText).collect(Collectors.joining("\n"));
+            }
         }
 
         String systemPrompt = buildSystemPrompt(phase, turn, resumeContext, jdContext, knowledgeContext);
@@ -224,6 +257,28 @@ public class InterviewService {
                 () -> chatClientBuilder.build().prompt(prompt).call().content());
     }
 
+    /**
+     * 通过 MCP 将报告写入 Excel（直接调 ToolCallback，不经过 LLM）
+     */
+    public void writeReportToExcel(String sessionId, String report) {
+        try {
+            ToolCallback cb = Arrays.stream(mcpToolCallbackProvider.getToolCallbacks())
+                    .filter(t -> "writeReport".equals(t.getToolDefinition().name()))
+                    .findFirst()
+                    .orElse(null);
+            if (cb == null) {
+                log.warn("[MCP] writeReport 工具未找到，跳过 Excel 写入");
+                return;
+            }
+            String input = objectMapper.writeValueAsString(
+                    Map.of("sessionId", sessionId, "reportContent", report));
+            String result = cb.call(input);
+            log.info("[MCP] Excel 写入完成 sessionId={} result={}", sessionId, result);
+        } catch (Exception e) {
+            log.warn("[MCP] Excel 写入失败 sessionId={}: {}", sessionId, e.getMessage());
+        }
+    }
+
     private String buildSystemPrompt(InterviewPhase phase, int turn,
                                      String resumeContext, String jdContext, String knowledgeContext) {
         String phaseInstruction = switch (phase) {
@@ -248,13 +303,16 @@ public class InterviewService {
                     """.formatted(turn + 1, PHASE_MAX_TURNS.get(InterviewPhase.KNOWLEDGE));
             case CODING -> """
                     【当前阶段：手撕代码，第 %d/%d 轮】
-                    可以先简短评价候选人上一个回答（1句话），然后必须出一道全新的 Java 编程题。
+                    可以先简短评价候选人上一个回答（1句话），然后必须从下面的题目列表中选一道出题。
                     严格禁止：
                     - 不得出架构设计题、系统设计题、方案分析题、场景分析题
                     - 不得只评价不出题
                     要求候选人先描述思路，再写 Java 代码。
                     直接出题，不要说"好的，我们进入代码环节"之类的过渡语。
-                    """.formatted(Math.max(1, turn), PHASE_MAX_TURNS.get(InterviewPhase.CODING) - 1);
+
+                    %s
+                    """.formatted(Math.max(1, turn), PHASE_MAX_TURNS.get(InterviewPhase.CODING) - 1,
+                    knowledgeContext.isBlank() ? "（无题库数据，请自行出一道 Java 编程题）" : "公司高频题库（从中选一道）：\n" + knowledgeContext);
             case DONE -> """
                     【面试结束】
                     面试已经结束，说一句简短温暖的结束语（1-2句话）。

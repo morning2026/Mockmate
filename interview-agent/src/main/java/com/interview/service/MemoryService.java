@@ -340,8 +340,64 @@ public class MemoryService {
         );
     }
 
+    /**
+     * 将 MCP 返回的题目文本按题目分割后批量写入 PGVector。
+     * type=coding_problem，metadata 含 target_company。
+     * 幂等：写入前先清空该公司旧数据。
+     */
+    public void saveCodingProblems(String sessionId, String targetCompany, String rawText) {
+        // 先清空旧数据（幂等）
+        List<String> oldIds = jdbcTemplate.queryForList(
+                "SELECT id FROM memory_meta WHERE type = 'coding_problem' AND target_company = ?",
+                String.class, targetCompany
+        );
+        if (!oldIds.isEmpty()) {
+            vectorStore.delete(oldIds);
+            jdbcTemplate.update("DELETE FROM memory_meta WHERE type = 'coding_problem' AND target_company = ?", targetCompany);
+        }
+
+        // 按空行分割题目
+        String[] blocks = rawText.split("\n\n+");
+        List<Document> docs = new ArrayList<>();
+        List<Object[]> metaRows = new ArrayList<>();
+        for (String block : blocks) {
+            if (block.isBlank()) continue;
+            String id = UUID.randomUUID().toString();
+            Map<String, Object> meta = new HashMap<>();
+            meta.put("type", "coding_problem");
+            meta.put("target_company", targetCompany);
+            docs.add(Document.builder().id(id).text(block.trim()).metadata(meta).build());
+            metaRows.add(new Object[]{id, null, "coding_problem", summary(block), targetCompany, LocalDateTime.now()});
+        }
+        if (docs.isEmpty()) return;
+
+        // 百炼 Embedding 单次最多 10 条，分批写入
+        for (int i = 0; i < docs.size(); i += 10) {
+            vectorStore.add(docs.subList(i, Math.min(i + 10, docs.size())));
+        }
+        jdbcTemplate.batchUpdate(
+                "INSERT INTO memory_meta(id, session_id, type, summary, target_company, created_at) VALUES (?,?,?,?,?,?)",
+                metaRows
+        );
+        log.info("[题库写入] targetCompany={} 写入 {} 道题", targetCompany, docs.size());
+    }
+
+    /**
+     * CODING 阶段检索：按 target_company 过滤 type=coding_problem，语义检索 topK 条。
+     */
+    @Transactional(readOnly = true)
+    public List<Document> searchCodingProblems(String sessionId, String targetCompany, String query, int topK) {
+        setEfSearch(2);
+        String filterExpr = "type == 'coding_problem' && target_company == '" + targetCompany + "'";
+        SearchRequest req = SearchRequest.builder()
+                .query(query)
+                .topK(topK)
+                .filterExpression(filterExpr)
+                .build();
+        return vectorStore.similaritySearch(req);
+    }
+
     private String summary(String content) {
         return content.length() > 100 ? content.substring(0, 100) + "..." : content;
     }
 }
-
